@@ -416,3 +416,36 @@ body {
   width: 12px; height: 12px; min-height: 12px; border: 1px solid #a19780;
   background: radial-gradient(circle, #b1a58a, #3c382e 70%); box-shadow: 0 0 0 2px #70675355; transform: none;
 }
+
+/* v0.10: local JSON backup and restore */
+.backup-dialog {
+  width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  overflow-y: auto; padding: 24px; border: 1px solid #776b56; border-radius: 14px;
+  background: #171c26; color: #e5e1d8; box-shadow: 0 16px 70px #000b;
+  font-size: 13px; line-height: 1.5;
+}
+.backup-dialog::backdrop { background: #080b12bb; backdrop-filter: blur(3px); }
+.backup-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.backup-heading h2 { font-size: 23px; margin: 0; color: #eee4ce; }
+.backup-kicker { font-size: 10px; letter-spacing: 2px; margin: 0 0 5px; color: #bba67c; }
+.backup-dialog p { color: #b4bdcb; margin: 8px 0 12px; }
+.backup-dialog .backup-kicker { color: #bba67c; margin: 0 0 5px; }
+.backup-section { border-top: 1px solid #343945; padding-top: 15px; margin-top: 17px; }
+.backup-section h3, .backup-preview h4 { font-size: 14px; margin: 0 0 6px; color: #e7dbc2; }
+.backup-dialog button { font: inherit; cursor: pointer; border: 1px solid #68604e; border-radius: 7px; padding: 9px 12px; color: #eee4ce; background: #272b35; }
+.backup-dialog button:hover { border-color: #e4c58b; }
+.backup-dialog .backup-primary { background: #51442a; border-color: #9e8555; width: 100%; font-weight: 600; }
+.backup-dialog .backup-close { font-size: 23px; padding: 0 9px; line-height: 1.4; }
+.backup-file-label { display: block; color: #b4bdcb; font-size: 11px; margin: 8px 0 5px; }
+.backup-file { width: 100%; border: 1px solid #4a5261; border-radius: 7px; color: #d5dce6; padding: 8px; background: #10141c; font: inherit; }
+.backup-file::file-selector-button { background: #303645; color: #e5e1d8; border: 0; border-radius: 4px; padding: 6px 8px; margin-right: 8px; cursor: pointer; }
+.backup-preview { background: #10141c; border: 1px solid #444b58; padding: 13px; border-radius: 9px; margin-top: 13px; }
+.backup-preview dl { margin: 10px 0; }
+.backup-preview dl div { display: flex; justify-content: space-between; border-bottom: 1px solid #292f3a; padding: 5px 0; }
+.backup-preview dd { margin: 0; font-variant-numeric: tabular-nums; }
+.backup-dialog .backup-warning { color: #f2cc8a; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.backup-dialog .backup-restore { border-color: #b58a65; background: #65422f; color: #ffe4c6; }
+.backup-dialog .backup-error, .header .storage-warning { color: #ffb0ac; pointer-events: auto; }
+.backup-dialog .backup-message { color: #a9dfb9; }
+.backup-dialog :focus-visible { outline: 2px solid #e3c58b; outline-offset: 3px; }

@@ -16,11 +16,18 @@ import {
 } from '@xyflow/react';
 import { displayLinks, junctions, regions, skills, type Skill, type SkillKind, type Status } from './skillData';
 import '@xyflow/react/dist/style.css';
+import { makeBackup, parseBackup, MAX_BACKUP_BYTES, type BackupData, type LifeTreeBackup } from './backup';
 
 // Keep the v0.2 / v0.3 storage key so existing progress stays intact.
 const STORAGE_KEY = 'lifetree-progress-v1';
 const COLLAPSED_KEY = 'lifetree-collapsed-v1';
 const CUSTOM_CONNECTIONS_KEY = 'lifetree-custom-connections-v1';
+const VIEW_KEY = 'lifetree-view-v1';
+
+function readViewSetting(key: 'showLabels' | 'showAllConnections'): boolean {
+  try { return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')?.[key] === true; }
+  catch { return false; }
+}
 const skillsById = new Map(skills.map((skill) => [skill.id, skill]));
 
 // Optional thematic connections: unlike parent links, these cross regions.
@@ -221,8 +228,8 @@ export default function App() {
       }))) : [];
     } catch { return []; }
   });
-  const [showAllConnections, setShowAllConnections] = useState(false);
-  const [showLabels, setShowLabels] = useState(false);
+  const [showAllConnections, setShowAllConnections] = useState(() => readViewSetting('showAllConnections'));
+  const [showLabels, setShowLabels] = useState(() => readViewSetting('showLabels'));
   const [connectionTarget, setConnectionTarget] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusRegionId, setFocusRegionId] = useState<string | null>(null);
@@ -231,26 +238,101 @@ export default function App() {
   const [activeResult, setActiveResult] = useState(0);
   const flowRef = useRef<ReactFlowInstance<SkillNodeType, Edge> | null>(null);
 
+  const [backupPreview, setBackupPreview] = useState<LifeTreeBackup | null>(null);
+  const [backupMessage, setBackupMessage] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [storageError, setStorageError] = useState(false);
+  const backupDialog = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const readRequest = useRef(0);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-    } catch {
-      // The tree stays usable if browser storage is disabled.
-    }
-  }, [progress]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsedIds));
+      localStorage.setItem(CUSTOM_CONNECTIONS_KEY, JSON.stringify(customConnections));
+      localStorage.setItem(VIEW_KEY, JSON.stringify({ showLabels, showAllConnections }));
+      setStorageError(false);
     } catch {
-      // Collapsing still works without local browser storage.
+      setStorageError(true);
     }
-  }, [collapsedIds]);
+  }, [progress, collapsedIds, customConnections, showLabels, showAllConnections]);
 
-  useEffect(() => {
-    try { localStorage.setItem(CUSTOM_CONNECTIONS_KEY, JSON.stringify(customConnections)); }
-    catch { /* Connections remain usable in this session. */ }
-  }, [customConnections]);
+  function currentBackupData(): BackupData {
+    return { progress, collapsedIds, customConnections, view: { showLabels, showAllConnections } };
+  }
+
+  function exportBackup() {
+    setBackupError('');
+    setBackupMessage('');
+    try {
+      const backup = makeBackup(currentBackupData());
+      const blob = new Blob([JSON.stringify(backup, null, 2) + '\n'], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `lifetree-backup-${backup.exportedAt.replace(/[:.]/g, '-')}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupMessage('Backup download requested. Keep the JSON file somewhere safe.');
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : 'Could not export this backup.');
+    }
+  }
+
+  function clearBackupPreview() {
+    readRequest.current += 1;
+    setBackupPreview(null);
+    if (fileInput.current) fileInput.current.value = '';
+  }
+
+  function openBackupDialog() {
+    clearBackupPreview();
+    setBackupError('');
+    setBackupMessage('');
+    backupDialog.current?.showModal();
+  }
+
+  async function readBackup(file: File | undefined) {
+    const request = ++readRequest.current;
+    setBackupPreview(null);
+    setBackupError('');
+    setBackupMessage('');
+    if (!file) return;
+    try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error('Backup is too large (maximum 1 MB).');
+      const backup = parseBackup(await file.text());
+      if (request !== readRequest.current) return;
+      setBackupPreview(backup);
+    } catch (error) {
+      if (request !== readRequest.current) return;
+      setBackupError(error instanceof Error ? error.message : 'Could not read this file.');
+    }
+  }
+
+  function restoreBackup() {
+    if (!backupPreview) return;
+    const data = backupPreview.data;
+    setProgress(data.progress);
+    setCollapsedIds(data.collapsedIds);
+    setCustomConnections(data.customConnections);
+    setShowLabels(data.view.showLabels);
+    setShowAllConnections(data.view.showAllConnections);
+    setFocusRegionId(null);
+    setSelectedId(null);
+    setConnectionTarget('');
+    setSearchTerm('');
+    setSearchOpen(false);
+    setActiveResult(0);
+    clearBackupPreview();
+    setBackupError('');
+    setBackupMessage('Backup restored to the tree.');
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      void flowRef.current?.fitView({ padding: 0.16, maxZoom: 0.9, duration: 650 });
+    }));
+  }
 
   const connectionKeys = useMemo(() => Array.from(new Set([...defaultConnections, ...customConnections])), [customConnections]);
   const collapsed = useMemo(() => new Set(collapsedIds), [collapsedIds]);
@@ -491,10 +573,11 @@ export default function App() {
       </ReactFlow>
 
       <header className="header">
-        <h1>LIFETREE <span>v0.9</span></h1>
+        <h1>LIFETREE <span>v0.10</span></h1>
         <p>{trackedCount} / {skills.length - 1} skills tracked</p>
         <p className="hint">Linked constellations · Scroll to zoom · Drag to explore</p>
         <p className="hint">Solid paths group skills. Dashed gold links are related skills.</p>
+        {storageError && <p className="storage-warning" role="alert">Browser storage unavailable. Export a backup before closing.</p>}
 
         <div className="search-area">
           <div className="search-row">
@@ -535,6 +618,7 @@ export default function App() {
             <button type="button" aria-pressed={showLabels} onClick={() => setShowLabels(value => !value)}>
               {showLabels ? 'Hide skill labels' : 'Show skill labels'}
             </button>
+            <button type="button" onClick={openBackupDialog}>Backup / Restore</button>
             {focusRegionId && (
               <button type="button" onClick={showAllRegions}>
                 Show all regions
@@ -581,6 +665,42 @@ export default function App() {
           ))}
         </div>
       </header>
+
+      <dialog ref={backupDialog} className="backup-dialog" aria-labelledby="backup-title" onClose={clearBackupPreview}>
+        <div className="backup-heading">
+          <div><p className="backup-kicker">LIFETREE · DATA</p><h2 id="backup-title">Backup &amp; restore</h2></div>
+          <button type="button" className="backup-close" aria-label="Close backup dialog" onClick={() => backupDialog.current?.close()}>×</button>
+        </div>
+        <p>Your data stays on your device. Download a JSON backup to keep a copy or move it to another browser.</p>
+        <div className="backup-section">
+          <h3>Export current data</h3>
+          <p>{trackedCount} tracked skills · {customConnections.length} custom links · {collapsedIds.length} collapsed branches</p>
+          <button type="button" className="backup-primary" onClick={exportBackup}>Download JSON backup</button>
+        </div>
+        <div className="backup-section">
+          <h3>Restore from backup</h3>
+          <p>Choose a LifeTree JSON backup. Nothing changes until you confirm.</p>
+          <label htmlFor="backup-file" className="backup-file-label">Backup file (JSON, up to 1 MB)</label>
+          <input ref={fileInput} id="backup-file" className="backup-file" type="file" accept=".json,application/json" onChange={event => { void readBackup(event.target.files?.[0]); }} />
+          {backupPreview && <div className="backup-preview">
+            <h4>Backup preview</h4>
+            <p>LifeTree v{backupPreview.appVersion} · {new Date(backupPreview.exportedAt).toLocaleString()}</p>
+            <dl>
+              <div><dt>Tracked skills</dt><dd>{Object.values(backupPreview.data.progress).filter(status => status !== 'unexplored').length}</dd></div>
+              <div><dt>Custom connections</dt><dd>{backupPreview.data.customConnections.length}</dd></div>
+              <div><dt>Collapsed branches</dt><dd>{backupPreview.data.collapsedIds.length}</dd></div>
+            </dl>
+            <p className="backup-warning">Restoring replaces all current skill statuses, custom links, and saved tree settings. Download your current backup first if you want to keep it.</p>
+            <div className="backup-actions">
+              <button type="button" className="backup-secondary" onClick={clearBackupPreview}>Cancel import</button>
+              <button type="button" className="backup-restore" onClick={restoreBackup}>Replace current data</button>
+            </div>
+          </div>}
+        </div>
+        {backupError && <p className="backup-error" role="alert">{backupError}</p>}
+        {backupMessage && <p className="backup-message" role="status">{backupMessage}</p>}
+        {storageError && <p className="backup-error" role="alert">Browser storage could not save all changes. Export a backup before closing this page.</p>}
+      </dialog>
 
       {selected && (
         <aside className="skill-panel">
