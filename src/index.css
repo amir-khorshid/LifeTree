@@ -363,3 +363,56 @@ body {
   background: #244b6c;
   border-color: #91c9fd;
 }
+
+
+/* v0.8 cross-branch skill connections */
+.branch-toolbar button.active-filter {
+  border-color: #d4aa5c;
+  color: #f4d9a0;
+  background: #5d482733;
+}
+.skill-panel { max-height: calc(100vh - 40px); overflow-y: auto; }
+.related-skills { margin-top: 20px; border-top: 1px solid #34435a; padding-top: 15px; }
+.related-skills h3 { font-size: 14px; color: #f0ca8a; margin: 0 0 6px; }
+.related-skills h3 span { color: #94a3b8; font-weight: normal; }
+.related-skills p { font-size: 11px; line-height: 1.45; color: #94a3b8; margin: 0 0 12px; }
+.related-entry { display: flex; align-items: center; margin-bottom: 5px; gap: 5px; }
+.related-jump { flex: 1; text-align: left; background: #1f2b3f; color: #dbeafe; padding: 9px; border: 1px solid #38465b; border-radius: 8px; cursor: pointer; font-size: 12px; }
+.related-jump:hover { border-color: #d4aa5c; }
+.related-remove { border: 1px solid #74464b; background: #47272f; color: #ffd3d5; border-radius: 8px; cursor: pointer; padding: 8px 11px; }
+.related-label { display: block; margin: 12px 0 6px; font-size: 11px; color: #cbd5e1; }
+.related-create { display: flex; flex-direction: column; gap: 8px; }
+.related-create select { width: 100%; min-width: 0; background: #101827; color: #e2e8f0; border: 1px solid #516178; border-radius: 7px; padding: 9px 5px; font-size: 12px; }
+.related-create button { background: #655020; color: #fff4d6; border: 1px solid #ae8748; border-radius: 7px; padding: 9px; cursor: pointer; }
+.related-create button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+
+/* v0.9: dark, organic network. Real circle dimensions match nodeOrigin. */
+.react-flow { background: radial-gradient(ellipse at center, #151b24 0%, #10141c 52%, #090c12 100%); }
+.skill-node { width: var(--diameter); height: var(--diameter); overflow: visible; }
+.skill-circle { border-width: 2px; background: radial-gradient(circle at 35% 25%, #303540, #131820 75%);
+  box-shadow: 0 0 0 2px #17191f, 0 0 0 3px #716b5c66, inset 0 0 8px #0009; }
+.skill-node:not(.tracked):not(.root):not(.category) { --ring-color: #7a7467 !important; }
+.skill-node.category .skill-circle { border-width: 3px; box-shadow: 0 0 0 3px #8e806454, 0 0 24px color-mix(in srgb, var(--region-color) 26%, transparent); }
+.skill-node.root .skill-circle { border-width: 3px; background: radial-gradient(circle, #3b374d, #171724); box-shadow: 0 0 0 4px #9c875d66, 0 0 27px #cfb78344; }
+.skill-node.root::before, .skill-node.root::after { display: none; }
+.skill-node.category::before { width: 250px; height: 250px; top: calc(var(--diameter) / 2); transform: translate(-50%, -50%); }
+.skill-node.skill .skill-icon { font-size: 17px; }
+.skill-node.branch-hub.skill .skill-icon { font-size: 23px; }
+.skill-node.category .skill-icon { font-size: 28px; }
+.skill-node.root .skill-icon { font-size: 42px; }
+.skill-node.tracked .skill-circle { box-shadow: 0 0 0 2px #1b202a, 0 0 12px color-mix(in srgb, var(--ring-color) 58%, transparent); }
+.skill-label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 142px;
+  margin-top: 6px; font-size: 11px; pointer-events: none; color: #d8d3c8; }
+.skill-node.category .skill-label { font-size: 14px; }
+.skill-node.skill.minor-node .skill-label { opacity: 0; padding: 4px 7px; border-radius: 4px; background: #10141de8; }
+.show-skill-labels .skill-node.skill.minor-node .skill-label,
+.skill-node.skill.minor-node:hover .skill-label,
+.skill-node.skill.minor-node.highlighted .skill-label { opacity: 1; }
+.react-flow__node:hover, .react-flow__node.selected { z-index: 20 !important; }
+.branch-toggle { right: -6px; top: -5px; width: 19px; height: 19px; font-size: 13px; border-width: 1px; }
+.skill-node.junction { cursor: default; pointer-events: none; }
+.skill-node.junction .skill-circle, .skill-node.junction:hover .skill-circle {
+  width: 12px; height: 12px; min-height: 12px; border: 1px solid #a19780;
+  background: radial-gradient(circle, #b1a58a, #3c382e 70%); box-shadow: 0 0 0 2px #70675355; transform: none;
+}

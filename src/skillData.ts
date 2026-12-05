@@ -1108,80 +1108,80 @@ export const regions: Region[] =
   }
 ];
 
-// v0.7: compact, staggered constellation layout.
-// Coordinates are in React Flow canvas units. The outer radius is now ~1,340
-// instead of 4,200. Nearby branches form short links like an RPG skill tree.
-// Each region is a 30-degree wedge. The middle branch is offset radially so
-// categories, branches, and labels have room without overlapping adjacent wedges.
-const point = (degrees: number, radius: number, tangent = 0) => {
+// v0.9: a visual web of local loops, hubs and shared routes.
+// The hierarchy is unchanged; a path is not a prerequisite.
+const point = (degrees: number, radius: number) => {
   const radians = degrees * Math.PI / 180;
-  const c = Math.cos(radians);
-  const s = Math.sin(radians);
-  return { x: c * radius - s * tangent, y: s * radius + c * tangent };
+  return { x: Math.cos(radians) * radius, y: Math.sin(radians) * radius };
 };
 
 export const skills: Skill[] = [
   { id: 'you', label: 'YOU', icon: '✦', kind: 'root', color: '#c4b5fd', x: 0, y: 0 },
 ];
 
-// Related groups are connected by subtle dotted arcs, not prerequisites.
-export const ringLinks: { source: string; target: string; color: string }[] = [];
+export type Junction = { id: string; x: number; y: number; regions: string[] };
+export const junctions: Junction[] = [];
+export type DisplayLink = { source: string; target: string; bend?: number; kind?: 'route' | 'loop' | 'bridge' };
+export const displayLinks: DisplayLink[] = [];
 
-// Display links connect a specialization to the next skill in its own cluster.
-// The real parent metadata remains unchanged, so saved progress, searching,
-// ancestry and folding continue to use the same skill relationships.
-export const displayLinks: { source: string; target: string }[] = [];
+// Six shared junctions replace the twelve independent central spokes.
+for (let i = 0; i < regions.length; i += 2) {
+  const pair = regions.slice(i, i + 2);
+  const id = `junction-${i / 2}`;
+  junctions.push({ id, ...point(pair[0].angle + 15, 220), regions: pair.map(r => r.id) });
+  displayLinks.push({ source: 'you', target: id, kind: 'route' });
+  for (const [j, region] of pair.entries()) {
+    displayLinks.push({ source: id, target: region.id, bend: j === 0 ? 0.12 : -0.12, kind: 'route' });
+  }
+}
+for (let i = 0; i < junctions.length; i++) {
+  displayLinks.push({ source: junctions[i].id, target: junctions[(i + 1) % junctions.length].id, bend: -0.13, kind: 'bridge' });
+}
 
-for (const region of regions) {
+for (const [regionIndex, region] of regions.entries()) {
   skills.push({
-    id: region.id,
-    label: region.label,
-    icon: region.icon,
-    kind: 'category',
-    color: region.color,
-    parent: 'you',
-    ...point(region.angle, 350),
+    id: region.id, label: region.label, icon: region.icon, kind: 'category',
+    color: region.color, parent: 'you', ...point(region.angle, 445 + (regionIndex % 3 - 1) * 12),
   });
-  displayLinks.push({ source: 'you', target: region.id });
-
+  const branchHubs: string[] = [];
   for (const [branchIndex, branch] of region.branches.entries()) {
-    const outerBranch = branchIndex !== 1;
-    const branchRadial = outerBranch ? 580 : 685;
-    const branchTangent = (branchIndex - 1) * 90;
-    skills.push({
-      id: branch.id,
-      label: branch.label,
-      icon: branch.icon,
-      kind: 'skill',
-      color: region.color,
-      parent: region.id,
-      ...point(region.angle, branchRadial, branchTangent),
-    });
-    displayLinks.push({ source: region.id, target: branch.id });
-
-    let previousNodeId = branch.id;
+    // Alternating side and outer clusters, not four leaves on a long spoke.
+    const angle = region.angle + (branchIndex - 1) * 7.5 + [0, 0.5, -0.5, 0][regionIndex % 4];
+    const radius = (branchIndex === 1 ? 1160 : 850) + [0, 10, -12, 6][(regionIndex + branchIndex) % 4];
+    const center = point(angle, radius);
+    const size = branchIndex === 1 ? 90 : 75;
+    const count = branch.leaves.length + 1;
+    const at = (index: number) => {
+      const offset = point(angle + 180 + index * 360 / count, size);
+      return { x: center.x + offset.x, y: center.y + offset.y };
+    };
+    skills.push({ id: branch.id, label: branch.label, icon: branch.icon, kind: 'skill',
+      color: region.color, parent: region.id, ...at(0) });
+    branchHubs.push(branch.id);
+    const loop = [branch.id];
     for (const [leafIndex, leaf] of branch.leaves.entries()) {
-      const radius = (outerBranch ? 810 : 875) + leafIndex * 155;
-      const tangent = (branchIndex - 1) * 135 + (leafIndex % 2 === 0 ? -7 : 7);
-      skills.push({
-        id: leaf.id,
-        label: leaf.label,
-        icon: leaf.icon,
-        kind: 'skill',
-        color: region.color,
-        parent: branch.id, // important: unchanged hierarchy, not a prerequisite chain
-        ...point(region.angle, radius, tangent),
-      });
-      displayLinks.push({ source: previousNodeId, target: leaf.id });
-      previousNodeId = leaf.id;
+      skills.push({ id: leaf.id, label: leaf.label, icon: leaf.icon, kind: 'skill',
+        color: region.color, parent: branch.id, ...at(leafIndex + 1) });
+      loop.push(leaf.id);
     }
-
-    if (branchIndex > 0) {
-      ringLinks.push({
-        source: region.branches[branchIndex - 1].id,
-        target: branch.id,
-        color: region.color,
-      });
+    for (let i = 0; i < loop.length; i++) {
+      displayLinks.push({ source: loop[i], target: loop[(i + 1) % loop.length],
+        bend: -0.16, kind: 'loop' });
     }
   }
+  // Two ways into the outer cluster; the links use hubs, so folding a
+  // specialization never disconnects an otherwise visible cluster.
+  displayLinks.push({ source: region.id, target: branchHubs[0], bend: 0.09, kind: 'route' });
+  displayLinks.push({ source: region.id, target: branchHubs[2], bend: -0.09, kind: 'route' });
+  displayLinks.push({ source: branchHubs[0], target: branchHubs[1], bend: -0.08, kind: 'route' });
+  displayLinks.push({ source: branchHubs[2], target: branchHubs[1], bend: 0.08, kind: 'route' });
+  displayLinks.push({ source: branchHubs[0], target: branchHubs[2], bend: 0.09, kind: 'bridge' });
+}
+
+// Nearby regional gateways join into the larger map. These are visual
+// shortcuts only, independent of manually saved related-skill connections.
+for (let i = 0; i < regions.length; i++) {
+  const next = regions[(i + 1) % regions.length];
+  displayLinks.push({ source: regions[i].branches[2].id, target: next.branches[0].id,
+    bend: i % 2 ? 0.15 : 0.06, kind: 'bridge' });
 }

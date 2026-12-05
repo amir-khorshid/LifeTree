@@ -14,13 +14,50 @@ import {
   type NodeProps,
   type ReactFlowInstance,
 } from '@xyflow/react';
-import { displayLinks, regions, ringLinks, skills, type Skill, type SkillKind, type Status } from './skillData';
+import { displayLinks, junctions, regions, skills, type Skill, type SkillKind, type Status } from './skillData';
 import '@xyflow/react/dist/style.css';
 
 // Keep the v0.2 / v0.3 storage key so existing progress stays intact.
 const STORAGE_KEY = 'lifetree-progress-v1';
 const COLLAPSED_KEY = 'lifetree-collapsed-v1';
+const CUSTOM_CONNECTIONS_KEY = 'lifetree-custom-connections-v1';
 const skillsById = new Map(skills.map((skill) => [skill.id, skill]));
+
+// Optional thematic connections: unlike parent links, these cross regions.
+// They neither unlock skills nor change their progression states.
+const suggestedConnections: [string, string][] = [
+  ['electronics', 'automation'],
+  ['stm32', 'automation'],
+  ['programming', 'linux'],
+  ['git', 'prototyping'],
+  ['mechanicalcad', 'printing'],
+  ['pcb', 'soldering'],
+  ['networking', 'security'],
+  ['linux', 'servers'],
+  ['budgeting', 'entrepreneurship'],
+  ['nutrition', 'cooking'],
+  ['recovery', 'strength'],
+  ['criticalthinking', 'decisionmaking'],
+  ['communication', 'speaking'],
+  ['firstaid', 'safetyawareness'],
+  ['photography', 'travelplanning'],
+];
+
+// Each undirected pair has one stable canonical ID.
+function connectionKey(a: string, b: string): string {
+  return [a, b].sort().join('::');
+}
+
+const defaultConnections = suggestedConnections
+  .filter(([a, b]) => a !== b && skillsById.has(a) && skillsById.has(b))
+  .map(([a, b]) => connectionKey(a, b));
+const defaultConnectionSet = new Set(defaultConnections);
+
+function getConnectionEndpoints(key: string): [string, string] {
+  const [source, target] = key.split('::');
+  return [source, target];
+}
+
 
 // A skill can be collapsed only if it has descendants.
 const childrenById = new Map<string, string[]>();
@@ -71,7 +108,7 @@ const statusColor: Record<Status, string> = Object.fromEntries(
 type SkillNodeData = {
   label: string;
   icon: string;
-  kind: SkillKind;
+  kind: SkillKind | 'junction';
   color: string;
   status: Status;
   highlighted: boolean;
@@ -84,13 +121,15 @@ type SkillNodeData = {
 type SkillNodeType = Node<SkillNodeData, 'skill'>;
 
 function SkillNode({ id, data }: NodeProps<SkillNodeType>) {
-  const diameter = data.kind === 'root' ? 102 : data.kind === 'category' ? 82 : 62;
+  const diameter = data.kind === 'junction' ? 12 : data.kind === 'root' ? 96 : data.kind === 'category' ? 66 : data.hasChildren ? 50 : 36;
   const ringColor = data.status !== 'unexplored'
     ? statusColor[data.status]
     : data.kind === 'skill' ? '#66758b' : data.color;
 
   const style = {
     '--diameter': `${diameter}px`,
+    width: diameter,
+    height: diameter,
     '--ring-color': ringColor,
     '--region-color': data.color,
   } as CSSProperties;
@@ -98,12 +137,12 @@ function SkillNode({ id, data }: NodeProps<SkillNodeType>) {
   const anchorStyle = { top: diameter / 2, left: '50%' };
 
   return (
-    <div className={`skill-node ${data.kind} ${data.highlighted ? 'highlighted' : ''}`} style={style}>
+    <div className={`skill-node ${data.kind} ${data.hasChildren ? 'branch-hub' : 'minor-node'} ${data.highlighted ? 'highlighted' : ''} ${data.status !== 'unexplored' ? 'tracked' : ''}`} style={style} title={data.kind === 'junction' ? undefined : data.label}>
       <Handle type="target" position={Position.Top} className="skill-anchor" style={anchorStyle} />
       <div className="skill-circle">
         <span className="skill-icon">{data.icon}</span>
       </div>
-      <div className="skill-label">{data.label}</div>
+      {data.kind !== 'junction' && <div className="skill-label">{data.label}</div>}
       {data.hasChildren && (
         <button
           className={`branch-toggle nodrag nopan ${data.collapsed ? 'is-collapsed' : ''}`}
@@ -125,17 +164,19 @@ function SkillNode({ id, data }: NodeProps<SkillNodeType>) {
   );
 }
 
-// An arc connecting related skills around the center of the map.
-function OrbitEdge({ id, sourceX, sourceY, targetX, targetY, style }: EdgeProps) {
-  const midX = (sourceX + targetX) / 2;
-  const midY = (sourceY + targetY) / 2;
-  const path = `M ${sourceX} ${sourceY} Q ${midX * 1.10} ${midY * 1.10} ${targetX} ${targetY}`;
+// A gently curved route uses center anchors, not top/bottom port tangents.
+function RouteEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: EdgeProps) {
+  const bend = typeof data?.bend === 'number' ? data.bend : 0;
+  const dx = targetX - sourceX;
+  const dy = targetY - sourceY;
+  const cx = (sourceX + targetX) / 2 - dy * bend;
+  const cy = (sourceY + targetY) / 2 + dx * bend;
+  const path = `M ${sourceX} ${sourceY} Q ${cx} ${cy} ${targetX} ${targetY}`;
   return <BaseEdge id={id} path={path} style={style} />;
 }
 
-// Static component maps should not be declared inside App.
 const nodeTypes = { skill: SkillNode };
-const edgeTypes = { orbit: OrbitEdge };
+const edgeTypes = { route: RouteEdge };
 
 function getSkillPath(skill: Skill): string {
   const names = [skill.label];
@@ -168,6 +209,21 @@ export default function App() {
       return [];
     }
   });
+  const [customConnections, setCustomConnections] = useState<string[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(CUSTOM_CONNECTIONS_KEY) ?? '[]');
+      return Array.isArray(stored) ? Array.from(new Set(stored.filter((key): key is string => {
+        if (typeof key !== 'string') return false;
+        const parts = key.split('::');
+        return parts.length === 2 && parts[0] !== parts[1] &&
+          skillsById.has(parts[0]) && skillsById.has(parts[1]) &&
+          key === connectionKey(parts[0], parts[1]);
+      }))) : [];
+    } catch { return []; }
+  });
+  const [showAllConnections, setShowAllConnections] = useState(false);
+  const [showLabels, setShowLabels] = useState(false);
+  const [connectionTarget, setConnectionTarget] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusRegionId, setFocusRegionId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -191,6 +247,12 @@ export default function App() {
     }
   }, [collapsedIds]);
 
+  useEffect(() => {
+    try { localStorage.setItem(CUSTOM_CONNECTIONS_KEY, JSON.stringify(customConnections)); }
+    catch { /* Connections remain usable in this session. */ }
+  }, [customConnections]);
+
+  const connectionKeys = useMemo(() => Array.from(new Set([...defaultConnections, ...customConnections])), [customConnections]);
   const collapsed = useMemo(() => new Set(collapsedIds), [collapsedIds]);
   const hiddenIds = useMemo(() => new Set(
     skills.filter((skill) => {
@@ -202,6 +264,11 @@ export default function App() {
     }).map((skill) => skill.id)
   ), [collapsed, focusRegionId]);
 
+  // Junctions are visual-only and are not part of progress or search.
+  const hiddenJunctions = useMemo(() => new Set(junctions
+    .filter(junction => focusRegionId !== null || junction.regions.every(id => hiddenIds.has(id)))
+    .map(junction => junction.id)), [focusRegionId, hiddenIds]);
+
   const toggleBranch = useCallback((id: string) => {
     if (!collapsibleIds.has(id)) return;
     setCollapsedIds((current) => current.includes(id)
@@ -212,7 +279,7 @@ export default function App() {
     setSelectedId((current) => current && getAncestors(current).includes(id) ? id : current);
   }, []);
 
-  const nodes = useMemo<SkillNodeType[]>(() => skills.map((skill) => ({
+  const nodes = useMemo<SkillNodeType[]>(() => [...skills.map((skill): SkillNodeType => ({
     id: skill.id,
     type: 'skill',
     position: { x: skill.x, y: skill.y },
@@ -231,38 +298,69 @@ export default function App() {
     hidden: hiddenIds.has(skill.id),
     draggable: false,
     selectable: skill.id !== 'you',
-  })), [progress, selectedId, collapsed, hiddenIds, toggleBranch]);
+  })), ...junctions.map((junction): SkillNodeType => ({
+    id: junction.id,
+    type: 'skill',
+    position: { x: junction.x, y: junction.y },
+    data: { label: '', icon: '', kind: 'junction', color: '#817866', status: 'unexplored',
+      highlighted: false, hasChildren: false, collapsed: false, descendants: 0, onToggle: toggleBranch },
+    hidden: hiddenJunctions.has(junction.id), draggable: false, selectable: false, focusable: false,
+  }))], [progress, selectedId, collapsed, hiddenIds, hiddenJunctions, toggleBranch]);
+
+  const relatedConnections = useMemo(() => selectedId ? connectionKeys
+    .filter((key) => getConnectionEndpoints(key).includes(selectedId))
+    .map((key) => {
+      const [a, b] = getConnectionEndpoints(key);
+      return { key, other: skillsById.get(a === selectedId ? b : a)!, custom: customConnections.includes(key) };
+    }) : [], [selectedId, connectionKeys, customConnections]);
 
   const edges = useMemo<Edge[]>(() => [
     ...displayLinks.map((link): Edge => {
-      const status = progress[link.target] ?? 'unexplored';
+      const sourceStatus = progress[link.source] ?? 'unexplored';
+      const targetStatus = progress[link.target] ?? 'unexplored';
+      const bothTracked = sourceStatus !== 'unexplored' && targetStatus !== 'unexplored';
+      const status = targetStatus !== 'unexplored' ? targetStatus : sourceStatus;
+      const bridge = link.kind === 'bridge';
       return {
-        id: `path-${link.target}`,
+        id: `path-${link.source}-${link.target}`,
         source: link.source,
         target: link.target,
-        type: 'straight',
-        hidden: hiddenIds.has(link.source) || hiddenIds.has(link.target),
+        type: 'route',
+        data: { bend: link.bend ?? 0 },
+        hidden: hiddenIds.has(link.source) || hiddenIds.has(link.target) ||
+          hiddenJunctions.has(link.source) || hiddenJunctions.has(link.target),
         style: {
-          stroke: status === 'unexplored' ? '#465875' : statusColor[status],
-          strokeWidth: status === 'unexplored' ? 2 : 3,
-          opacity: status === 'unexplored' ? 0.8 : 1,
+          stroke: bothTracked ? '#dfc58b' : status === 'unexplored' ? '#777061' : statusColor[status],
+          strokeWidth: status === 'unexplored' ? (bridge ? 1.4 : 1.8) : 2.8,
+          opacity: status === 'unexplored' ? (bridge ? 0.48 : 0.74) : 0.92,
+          strokeLinecap: 'round',
         },
       };
     }),
-    ...ringLinks.map((link): Edge => ({
-      id: `ring-${link.source}-${link.target}`,
-      source: link.source,
-      target: link.target,
-      type: 'orbit',
-      hidden: hiddenIds.has(link.source) || hiddenIds.has(link.target),
-      style: {
-        stroke: link.color,
-        strokeWidth: 1.4,
-        strokeDasharray: '4 7',
-        opacity: 0.3,
-      },
-    })),
-  ], [progress, hiddenIds]);
+    ...connectionKeys
+      .filter((key) => {
+        const [a, b] = getConnectionEndpoints(key);
+        return !hiddenIds.has(a) && !hiddenIds.has(b) &&
+          (showAllConnections || selectedId === a || selectedId === b);
+      })
+      .map((key): Edge => {
+        const [source, target] = getConnectionEndpoints(key);
+        const selectedConnection = selectedId === source || selectedId === target;
+        return {
+          id: `related-${key}`,
+          source, target,
+          type: 'route',
+          data: { bend: 0.16 },
+          zIndex: selectedConnection ? 5 : -1,
+          style: {
+            stroke: selectedConnection ? '#e9be69' : '#aa8c58',
+            strokeWidth: selectedConnection ? 2.8 : 1.25,
+            strokeDasharray: '7 5',
+            opacity: selectedConnection ? 0.92 : 0.28,
+          },
+        };
+      }),
+  ], [progress, hiddenIds, hiddenJunctions, connectionKeys, showAllConnections, selectedId]);
 
   const searchResults = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -360,7 +458,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app ${showLabels ? 'show-skill-labels' : ''}`}>
       <ReactFlow<SkillNodeType, Edge>
         nodes={nodes}
         edges={edges}
@@ -378,7 +476,7 @@ export default function App() {
         edgesReconnectable={false}
         onInit={(instance) => { flowRef.current = instance; }}
         onNodeClick={(_, node) => {
-          if (node.id !== 'you') {
+          if (node.id !== 'you' && skillsById.has(node.id)) {
             setSelectedId(node.id);
             setSearchOpen(false);
           }
@@ -388,15 +486,15 @@ export default function App() {
           setSearchOpen(false);
         }}
       >
-        <Background variant={BackgroundVariant.Dots} color="#32405a" gap={28} size={1} />
+        <Background variant={BackgroundVariant.Dots} color="#25262c" gap={38} size={0.7} />
         <Controls />
       </ReactFlow>
 
       <header className="header">
-        <h1>LIFETREE <span>v0.7</span></h1>
+        <h1>LIFETREE <span>v0.9</span></h1>
         <p>{trackedCount} / {skills.length - 1} skills tracked</p>
-        <p className="hint">Compact constellations · Scroll to zoom · Drag to explore</p>
-        <p className="hint">Lines group related skills; they are not prerequisites.</p>
+        <p className="hint">Linked constellations · Scroll to zoom · Drag to explore</p>
+        <p className="hint">Solid paths group skills. Dashed gold links are related skills.</p>
 
         <div className="search-area">
           <div className="search-row">
@@ -428,6 +526,14 @@ export default function App() {
             </button>
             <button type="button" onClick={fitVisible}>
               Fit visible
+            </button>
+            <button type="button" className={showAllConnections ? 'active-filter' : ''}
+              aria-pressed={showAllConnections}
+              onClick={() => setShowAllConnections((value) => !value)}>
+              {showAllConnections ? 'Hide all links' : 'Show all links'}
+            </button>
+            <button type="button" aria-pressed={showLabels} onClick={() => setShowLabels(value => !value)}>
+              {showLabels ? 'Hide skill labels' : 'Show skill labels'}
             </button>
             {focusRegionId && (
               <button type="button" onClick={showAllRegions}>
@@ -500,6 +606,41 @@ export default function App() {
           >
             ◎ Focus this region
           </button>
+          <section className="related-skills">
+            <h3>Related skills <span>{relatedConnections.length}</span></h3>
+            <p>Gold links connect skills across different branches without changing their levels.</p>
+            {relatedConnections.length ? relatedConnections.map(({ key, other, custom }) => (
+              <div className="related-entry" key={key}>
+                <button type="button" className="related-jump" onClick={() => focusSkill(other)}
+                  title={`Go to ${other.label}`}>
+                  <span>{other.icon}</span> {other.label} ↗
+                </button>
+                {custom && <button className="related-remove" type="button"
+                  aria-label={`Remove connection to ${other.label}`}
+                  title="Remove your connection"
+                  onClick={() => setCustomConnections((current) => current.filter((item) => item !== key))}>×</button>}
+              </div>
+            )) : <p className="related-empty">No connections yet.</p>}
+            <label className="related-label" htmlFor="connection-target">Connect to another skill</label>
+            <div className="related-create">
+              <select id="connection-target" value={connectionTarget}
+                onChange={(event) => setConnectionTarget(event.target.value)}>
+                <option value="">Choose skill...</option>
+                {skills.filter((skill) => skill.id !== 'you' && skill.id !== selected.id &&
+                  !connectionKeys.includes(connectionKey(skill.id, selected.id)))
+                  .sort((a, b) => a.label.localeCompare(b.label))
+                  .map((skill) => <option key={skill.id} value={skill.id}>{skill.label} — {getSkillPath(skill)}</option>)}
+              </select>
+              <button type="button" disabled={!connectionTarget || connectionTarget === selected.id}
+                onClick={() => {
+                  if (!connectionTarget || connectionTarget === selected.id) return;
+                  const key = connectionKey(selected.id, connectionTarget);
+                  setCustomConnections((current) => current.includes(key) || defaultConnectionSet.has(key)
+                    ? current : [...current, key]);
+                  setConnectionTarget('');
+                }}>Connect</button>
+            </div>
+          </section>
           <p className="panel-subtitle">How far along are you?</p>
           <div className="status-options">
             {statusOptions.map((status) => (
